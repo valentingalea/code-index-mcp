@@ -2,11 +2,46 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { loadConfig, type Config } from "./config.js";
+import { listProjects } from "./tools/list_projects.js";
+import { listFiles } from "./tools/list_files.js";
+import { projectStructure } from "./tools/project_structure.js";
 
-const notImpl = (tool: string) => async () => ({
-  content: [{ type: "text" as const, text: `${tool}: not implemented (checkpoint 1 stub)` }],
+let cachedConfig: Config | null = null;
+function getConfig(): Config {
+  if (!cachedConfig) cachedConfig = loadConfig();
+  return cachedConfig;
+}
+
+type ToolResult = {
+  content: { type: "text"; text: string }[];
+  isError?: boolean;
+};
+
+const json = (value: unknown): ToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
+});
+
+const errorResult = (e: unknown): ToolResult => ({
+  content: [{ type: "text", text: `error: ${(e as Error).message}` }],
   isError: true,
 });
+
+function safe<A>(fn: (args: A) => Promise<ToolResult> | ToolResult) {
+  return async (args: A): Promise<ToolResult> => {
+    try {
+      return await fn(args);
+    } catch (e) {
+      return errorResult(e);
+    }
+  };
+}
+
+const stub = (tool: string) =>
+  async (): Promise<ToolResult> => ({
+    content: [{ type: "text", text: `${tool}: not implemented yet` }],
+    isError: true,
+  });
 
 const server = new McpServer({ name: "code-index-mcp", version: "0.1.0" });
 
@@ -21,7 +56,7 @@ server.registerTool(
       top_k: z.number().int().positive().default(5),
     },
   },
-  notImpl("search_code"),
+  stub("search_code"),
 );
 
 server.registerTool(
@@ -31,34 +66,40 @@ server.registerTool(
       "Exact/fuzzy symbol-name lookup from the tree-sitter index. Same compact result shape as search_code.",
     inputSchema: { name: z.string(), project: z.string().optional() },
   },
-  notImpl("find_symbol"),
+  stub("find_symbol"),
 );
 
 server.registerTool(
   "list_files",
   {
-    description: "Glob-based path listing across indexed projects. Replacement for `find`.",
+    description:
+      "Glob-based path listing across indexed projects (or one project if `project` is given). Replacement for `find`. Returns absolute paths.",
     inputSchema: { pattern: z.string(), project: z.string().optional() },
   },
-  notImpl("list_files"),
+  safe(async (args: { pattern: string; project?: string }) =>
+    json(await listFiles(getConfig(), args)),
+  ),
 );
 
 server.registerTool(
   "list_projects",
   { description: "Returns configured project names and their root paths.", inputSchema: {} },
-  notImpl("list_projects"),
+  safe(async () => json(listProjects(getConfig()))),
 );
 
 server.registerTool(
   "project_structure",
   {
-    description: "Returns directory tree with file counts. No file contents.",
+    description:
+      "Returns directory tree with file counts up to max_depth. No file contents. File counts at the deepest visible node include any files below it.",
     inputSchema: {
       project: z.string(),
       max_depth: z.number().int().positive().default(3),
     },
   },
-  notImpl("project_structure"),
+  safe(async (args: { project: string; max_depth?: number }) =>
+    json(await projectStructure(getConfig(), args)),
+  ),
 );
 
 server.registerTool(
@@ -72,7 +113,7 @@ server.registerTool(
       end_line: z.number().int().positive(),
     },
   },
-  notImpl("read_range"),
+  stub("read_range"),
 );
 
 server.registerTool(
@@ -82,7 +123,7 @@ server.registerTool(
       "Trigger an incremental reindex of all configured projects. Use after creating/editing files outside of Claude Code.",
     inputSchema: {},
   },
-  notImpl("reindex"),
+  stub("reindex"),
 );
 
 await server.connect(new StdioServerTransport());
