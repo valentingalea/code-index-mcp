@@ -3,14 +3,23 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { loadConfig, type Config } from "./config.js";
+import { openDb } from "./db.js";
 import { listProjects } from "./tools/list_projects.js";
 import { listFiles } from "./tools/list_files.js";
 import { projectStructure } from "./tools/project_structure.js";
+import { findSymbol } from "./tools/find_symbol.js";
+import type { Database } from "better-sqlite3";
 
 let cachedConfig: Config | null = null;
 function getConfig(): Config {
   if (!cachedConfig) cachedConfig = loadConfig();
   return cachedConfig;
+}
+
+let cachedDb: Database | null = null;
+function getDb(): Database {
+  if (!cachedDb) cachedDb = openDb();
+  return cachedDb;
 }
 
 type ToolResult = {
@@ -63,10 +72,12 @@ server.registerTool(
   "find_symbol",
   {
     description:
-      "Exact/fuzzy symbol-name lookup from the tree-sitter index. Same compact result shape as search_code.",
+      "Exact/fuzzy symbol-name lookup from the tree-sitter index. Returns up to 50 results ranked exact > prefix > substring. Same compact result shape as search_code.",
     inputSchema: { name: z.string(), project: z.string().optional() },
   },
-  stub("find_symbol"),
+  safe(async (args: { name: string; project?: string }) =>
+    json(findSymbol(getDb(), getConfig(), args)),
+  ),
 );
 
 server.registerTool(
