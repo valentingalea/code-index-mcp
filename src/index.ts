@@ -8,6 +8,7 @@ import { listProjects } from "./tools/list_projects.js";
 import { listFiles } from "./tools/list_files.js";
 import { projectStructure } from "./tools/project_structure.js";
 import { findSymbol } from "./tools/find_symbol.js";
+import { searchCode } from "./tools/search_code.js";
 import type { Database } from "better-sqlite3";
 
 let cachedConfig: Config | null = null;
@@ -58,14 +59,16 @@ server.registerTool(
   "search_code",
   {
     description:
-      "Semantic search over indexed code. Returns compact {path,start_line,end_line,symbol_name,one_line_summary} — never raw code. Use read_range to fetch source.",
+      "Semantic search over indexed code via local bge-small embeddings + sqlite-vec KNN. Returns compact {project,path,start_line,end_line,symbol_name,symbol_kind,one_line_summary,distance} — never raw code. Use read_range to fetch source.",
     inputSchema: {
       query: z.string(),
       project: z.string().optional(),
       top_k: z.number().int().positive().default(5),
     },
   },
-  stub("search_code"),
+  safe(async (args: { query: string; project?: string; top_k?: number }) =>
+    json(await searchCode(getDb(), getConfig(), args)),
+  ),
 );
 
 server.registerTool(

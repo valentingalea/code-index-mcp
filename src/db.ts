@@ -43,6 +43,9 @@ function migrate(db: DB): void {
     CREATE INDEX IF NOT EXISTS idx_chunks_name ON chunks(symbol_name);
   `);
   db.exec(
-    `CREATE VIRTUAL TABLE IF NOT EXISTS vec_chunks USING vec0(embedding float[${EMBEDDING_DIM}]);`,
+    `CREATE VIRTUAL TABLE IF NOT EXISTS vec_chunks USING vec0(
+      chunk_id INTEGER PRIMARY KEY,
+      embedding float[${EMBEDDING_DIM}]
+    );`,
   );
 }
