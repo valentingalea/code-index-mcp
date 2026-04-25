@@ -1,0 +1,11 @@
+{
+  "_comment": "Merge the permissions.deny entries into ~/.claude/settings.json (user-level) or .claude/settings.json at a project root. Blocks shell-based code search so Claude is forced to use the MCP tools. ls and cat are intentionally NOT blocked because they're used for routine non-search operations.",
+  "permissions": {
+    "deny": [
+      "Bash(grep:*)",
+      "Bash(rg:*)",
+      "Bash(ag:*)",
+      "Bash(find:*)"
+    ]
+  }
+}

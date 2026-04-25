@@ -1,0 +1,22 @@
+# Code search via MCP — required tool order
+
+This project is indexed by the **`code-index`** MCP server (local, on-disk SQLite + sqlite-vec, no network calls). Use it for all codebase exploration. Shell-based code search (`grep`, `rg`, `ag`, `find`) is denied at the harness level on purpose.
+
+## Tool order — strict
+
+1. **`mcp__code-index__find_symbol`** — when you know (or can guess) a symbol name. Exact > prefix > substring. Returns compact `{path, lines, kind, summary}` only.
+2. **`mcp__code-index__search_code`** — semantic search by intent (`"how does X work"`, `"where is Y configured"`). Local bge-small embeddings.
+3. **`mcp__code-index__list_files`** — glob-based path listing. Replacement for `find`.
+4. **`mcp__code-index__project_structure`** — directory tree with file counts. Use to orient yourself, not to grep.
+5. **`mcp__code-index__read_range`** — the **only** way to fetch actual code. Always use the `start_line`/`end_line` from a search result; do **not** read whole files. Returns ±3 lines of context with line numbers.
+6. **`Read`** — last resort, and only when you need exact raw text for an `Edit`. Always narrow with `offset`/`limit`. Never re-read the same window twice.
+
+## Reindex after out-of-band edits
+
+If files changed outside Claude Code (e.g. you edited in another editor, pulled a branch, or generated files), call **`mcp__code-index__reindex`** before searching. It's incremental — only changed/new files re-embed; deleted files are pruned. Takes <1s on a no-op.
+
+## What NOT to do
+
+- Don't `cat` a whole file to "see what's in it" — call `find_symbol` or read a narrow range.
+- Don't ask for `read_range` on hundreds of lines. If you need that much, you're using the wrong tool — go back to `search_code` with a more specific query.
+- Don't bypass the index by spawning subagents that grep. Subagents inherit the same denials.

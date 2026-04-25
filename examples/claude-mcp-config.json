@@ -1,0 +1,9 @@
+{
+  "_comment": "Drop the mcpServers block into ~/.claude.json (user-level) so it applies to every project, or into .mcp.json at a project root for project-only scope.",
+  "mcpServers": {
+    "code-index": {
+      "command": "node",
+      "args": ["/home/valen/code-index-mcp/dist/index.js"]
+    }
+  }
+}
