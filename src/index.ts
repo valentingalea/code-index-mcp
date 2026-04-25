@@ -9,6 +9,8 @@ import { listFiles } from "./tools/list_files.js";
 import { projectStructure } from "./tools/project_structure.js";
 import { findSymbol } from "./tools/find_symbol.js";
 import { searchCode } from "./tools/search_code.js";
+import { readRange } from "./tools/read_range.js";
+import { reindexProjectIncremental } from "./indexer.js";
 import type { Database } from "better-sqlite3";
 
 let cachedConfig: Config | null = null;
@@ -120,24 +122,39 @@ server.registerTool(
   "read_range",
   {
     description:
-      "The ONLY tool that returns actual code. Returns lines [start_line,end_line] plus ±3 lines of surrounding context.",
+      "The ONLY tool that returns actual code. Returns lines [start_line,end_line] plus ±3 lines of surrounding context, with line numbers and a → marker on requested lines. Path must be under a configured project root.",
     inputSchema: {
       path: z.string(),
       start_line: z.number().int().positive(),
       end_line: z.number().int().positive(),
     },
   },
-  stub("read_range"),
+  safe(async (args: { path: string; start_line: number; end_line: number }) =>
+    json(readRange(getConfig(), args)),
+  ),
 );
 
 server.registerTool(
   "reindex",
   {
     description:
-      "Trigger an incremental reindex of all configured projects. Use after creating/editing files outside of Claude Code.",
-    inputSchema: {},
+      "Incremental reindex of all configured projects. Skips files whose mtime+content hash are unchanged; re-embeds only files whose content changed. With prune=true (default), drops index rows for files that no longer exist on disk. Use after creating/editing/deleting files outside Claude Code.",
+    inputSchema: { prune: z.boolean().default(true) },
   },
-  stub("reindex"),
+  safe(async (args: { prune?: boolean }) => {
+    const cfg = getConfig();
+    const db = getDb();
+    const total = { files_updated: 0, chunks: 0, unchanged: 0, deleted: 0, errors: 0 };
+    for (const project of cfg.projects) {
+      const stats = await reindexProjectIncremental(db, project, { prune: args.prune });
+      total.files_updated += stats.filesIndexed;
+      total.chunks += stats.chunksIndexed;
+      total.unchanged += stats.unchanged;
+      total.deleted += stats.deleted;
+      total.errors += stats.errors.length;
+    }
+    return json(total);
+  }),
 );
 
 await server.connect(new StdioServerTransport());
