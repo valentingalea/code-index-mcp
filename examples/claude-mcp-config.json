@@ -3,7 +3,7 @@
   "mcpServers": {
     "code-index": {
       "command": "node",
-      "args": ["/home/valen/code-index-mcp/dist/index.js"]
+      "args": ["/path/to/code-index-mcp/dist/index.js"]
     }
   }
 }

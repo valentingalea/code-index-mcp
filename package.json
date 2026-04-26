@@ -3,6 +3,24 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "Local Claude Code MCP server for codebase search via tree-sitter symbols and on-device embeddings. Compact results force the agent off grep and full-file reads.",
+  "author": "Valentin Galea",
+  "license": "MIT",
+  "homepage": "https://x.com/valentin_galea",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "code-search",
+    "semantic-search",
+    "tree-sitter",
+    "embeddings",
+    "sqlite-vec",
+    "transformers-js"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "bin": {
     "code-index-mcp": "dist/index.js"
   },

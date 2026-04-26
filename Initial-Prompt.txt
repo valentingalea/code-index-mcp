@@ -1,0 +1,87 @@
+I want to build a local MCP server that indexes my hobby coding projects and exposes search tools to Claude Code, so that Claude Code is forced to use the index instead of grep/find/cat for codebase exploration. The goal is aggressive token reduction on long agentic sessions — I'm on the Claude Pro plan and I need exploration phases of sessions to be compact.
+
+## My environment
+
+- Windows 11 with WSL2 (Ubuntu). I work entirely inside WSL.
+- Node.js is my primary runtime. Assume a recent LTS is installed.
+- Hardware: 32 GB RAM, laptop RTX 4090 (16 GB VRAM).
+- My projects are Three.js / vanilla JS / HTML hobby projects, each a few thousand lines. I have multiple projects I want indexed together so I can do cross-project queries.
+- I work in the terminal only — no IDE, no editor integrations needed.
+
+## What I want you to build
+
+A single MCP server, written in **TypeScript/Node.js** (using the official `@modelcontextprotocol/sdk` package), that:
+
+1. Indexes a configurable list of project directories
+2. Exposes MCP tools to Claude Code for searching and reading code
+3. Uses **tree-sitter** for symbol extraction (functions, classes, exports)
+4. Uses **local embeddings** for semantic search
+5. Stores everything in **SQLite with the `sqlite-vec` extension** — single file, no separate vector DB, no Docker, no background services
+6. Runs on-demand when Claude Code starts it (via stdio MCP transport), not as a persistent daemon
+
+## Design constraints — these matter, follow them
+
+- **Return compact results, never raw file contents** from search tools. Search tools return `{path, start_line, end_line, symbol_name, one_line_summary}` — nothing else. The only way to get actual code is via a separate `read_range` tool.
+- **Embeddings must run locally.** Use `@xenova/transformers` (Transformers.js) with a small code-capable embedding model. Suggested: `Xenova/bge-small-en-v1.5` or similar that's available in ONNX format for Transformers.js. Do NOT use OpenAI embeddings or any paid API. If Transformers.js doesn't have a good code-specific model available, use the best general small embedder it does have — correctness over perfection here.
+- **No Python.** Everything in Node/TS. This is a Node shop.
+- **Config via a simple JSON file** at `~/.config/code-index-mcp/config.json` listing project roots to index, with per-project include/exclude globs.
+- **Incremental indexing.** On startup, check file mtimes and hashes; only re-embed changed chunks. Full reindex should be a separate CLI command.
+- **Chunk by symbol, not by line count.** Use tree-sitter to extract functions, classes, and top-level statements as chunks. A file's chunks are its functions plus a "file header" chunk for imports/top-level code.
+- **Exclude by default:** `node_modules`, `dist`, `build`, `.git`, `.next`, `coverage`, minified files (`*.min.js`), sourcemaps, lockfiles.
+
+## Tools the MCP server must expose
+
+- `search_code(query: string, project?: string, top_k?: number = 5)` — semantic search, returns list of compact result objects as described above
+- `find_symbol(name: string, project?: string)` — exact/fuzzy symbol name lookup from tree-sitter index, same result shape
+- `list_files(pattern: string, project?: string)` — glob-based path listing (replacement for `find`)
+- `list_projects()` — returns configured project names and root paths
+- `project_structure(project: string, max_depth?: number = 3)` — returns directory tree with file counts, not file contents
+- `read_range(path: string, start_line: number, end_line: number)` — the ONLY tool that returns actual code. Include a small amount of surrounding context (±3 lines) in the response.
+
+## Build order — do these as separate checkpoints, stop and confirm each works before moving on
+
+**Checkpoint 1: Project skeleton**
+- Initialize a TypeScript Node project in `~/code-index-mcp/`
+- Install `@modelcontextprotocol/sdk`, `better-sqlite3`, `sqlite-vec`, `@xenova/transformers`, `tree-sitter`, `tree-sitter-javascript`, `tree-sitter-typescript`, `tree-sitter-html`, `glob`, `zod`
+- Set up `tsconfig.json`, `package.json` scripts (`build`, `start`, `reindex`)
+- Stub MCP server that registers the tool list but returns "not implemented" for each
+- Verify Claude Code can connect to it via stdio and list the tools
+
+**Checkpoint 2: Config and file walking**
+- Implement config loader for `~/.config/code-index-mcp/config.json`
+- Implement `list_projects`, `list_files`, `project_structure` (these need no index — pure filesystem)
+- Verify these tools work end-to-end from Claude Code
+
+**Checkpoint 3: SQLite schema + tree-sitter symbol extraction**
+- Create SQLite schema: `files` table (path, project, mtime, hash), `chunks` table (id, file_id, symbol_name, symbol_kind, start_line, end_line, content_hash), `embeddings` virtual table via sqlite-vec
+- Implement tree-sitter chunking for JS/TS/HTML
+- CLI command `npm run reindex` that walks configured projects and populates files + chunks (no embeddings yet)
+- Implement `find_symbol` using the chunks table
+- Verify from Claude Code
+
+**Checkpoint 4: Embeddings and semantic search**
+- Load the Transformers.js embedding model on startup (cache the model locally — first run downloads it)
+- During reindex, embed each chunk's content and store in the sqlite-vec table
+- Implement `search_code` using sqlite-vec's KNN search, joined with chunks/files for the result shape
+- Implement one-line summarization: for v1, just use the first non-empty line of the chunk or the symbol signature. Do NOT call an LLM for summaries — keep this fast and deterministic.
+- Verify semantic search from Claude Code
+
+**Checkpoint 5: Incremental updates and `read_range`**
+- Modify reindex to skip unchanged files (mtime + hash check) and delete/re-embed only changed chunks
+- Implement `read_range` with ±3 line context window
+- Add a `reindex` MCP tool so Claude Code can trigger it (useful when I tell Claude "I just added a new file, reindex")
+
+**Checkpoint 6: Wire into Claude Code**
+- Show me the exact config entry to add to my Claude Code MCP settings to register this server
+- Give me the exact `--disallowedTools` / permission rule configuration to block `Bash(grep:*)`, `Bash(find:*)`, `Bash(rg:*)`, `Bash(ag:*)`, `Bash(cat:*)`, `Bash(ls:*)` on project directories
+- Give me a `CLAUDE.md` template I can drop into each project that tells future Claude sessions to use the MCP tools and not attempt shell search
+
+## Working rules for this build
+
+- Before writing any code, give me a short plan of the file layout you propose, then wait for me to okay it.
+- At each checkpoint, stop and show me a concrete verification step (what to run, what I should see). Don't barrel through all six checkpoints in one go.
+- Prefer boring, proven libraries over clever ones. If you want to deviate from the libraries I listed above, tell me why first.
+- Keep the whole codebase under ~1000 lines of TS if possible. If you're writing more than that, something's wrong.
+- WSL-specific gotchas to watch for: `better-sqlite3` native builds (make sure `python3` and `build-essential` are available; I can install them), file paths between Windows and WSL (this server only runs inside WSL and only indexes WSL-side paths — don't handle Windows paths), and the Transformers.js model cache location (default to somewhere inside `~/.cache/` rather than cwd).
+
+Start with the plan and the file layout. No code yet.
